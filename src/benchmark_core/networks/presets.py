@@ -5,6 +5,7 @@ import torch.nn as nn
 # Hidden layer widths. "default" is what BenchmarkRunner selects when no model
 # is named; the CLI's own default is "light", so the two agree.
 PRESETS: dict[str, tuple[int, ...]] = {
+    "micro": (8,),
     "light": (32,),
     "medium": (64, 64),
     "heavy": (128, 128, 64),

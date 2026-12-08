@@ -7,6 +7,7 @@ class Operation(Enum):
     LOSS_GRAD = 2
     CONVERGED = 3
     ERROR = 4
+    STEP_END = 5  # sent by the worker after every step; the runner then moves to the next batch
 
 
 class OperationResponse(Enum):

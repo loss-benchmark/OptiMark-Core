@@ -42,6 +42,7 @@ class NumpyCMAES(NumpyBenchmarkOptimizer):
         self.es.tell(candidates, losses)
 
         # Set best params
-        self.params = self.es.result.xbest
+        # For logging and statistic puroses only
+        self.params = self.es.result.xfavorite
         
         return bool(self.es.stop())

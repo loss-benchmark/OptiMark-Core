@@ -112,8 +112,6 @@ class CupyCMAES(CupyBenchmarkOptimizer):
             else:
                 losses.append(float("inf"))
 
-        self.params = self.best_params.copy()
-
         losses_gpu = cp.asarray(losses, dtype=cp.float64)
         order = cp.argsort(losses_gpu)
         sel = order[: self.mu]
@@ -121,6 +119,8 @@ class CupyCMAES(CupyBenchmarkOptimizer):
         y_sel = y[sel]
         y_w = cp.sum(self.weights[:, None] * y_sel, axis=0)
         self.mean = self.mean + self.sigma * y_w
+        # For logging and statistic purposes only (best average, not luckiest batch)
+        self.params = self.mean.astype(self._param_dtype, copy=True)
         self.generation += 1
 
         invsqrt_y_w = (y_w / self.D) if self.diagonal else (self.invsqrtC @ y_w)

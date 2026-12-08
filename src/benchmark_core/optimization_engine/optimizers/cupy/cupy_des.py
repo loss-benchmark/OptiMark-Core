@@ -230,7 +230,6 @@ class CupyDES(CupyBenchmarkOptimizer):
         best_idx = np.argmin(self.fitness)
         if self.fitness[best_idx] < self.best_fit:
             self.best_fit = self.fitness[best_idx]
-            self.params = pop_repaired[:, best_idx] if not self.Lamarckism else self.population[:, best_idx]
 
         self.cumMean = 0.8 * self.cumMean + 0.2 * self.newMean
         cumMeanRepaired = self._bounce_back_boundary(self.cumMean[:, None])[:, 0]
@@ -238,7 +237,9 @@ class CupyDES(CupyBenchmarkOptimizer):
 
         if fn_cum < self.best_fit:
             self.best_fit = fn_cum
-            self.params = cumMeanRepaired.copy()
+
+        # Logging purposes only
+        self.params = cumMeanRepaired.copy()
 
         
         return False

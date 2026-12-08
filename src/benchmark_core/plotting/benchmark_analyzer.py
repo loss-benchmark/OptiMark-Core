@@ -60,7 +60,7 @@ class BenchmarkAnalyzer:
                 "Loss vs Epoch",
                 "Loss",
                 "Epoch",
-                lambda r: list(range(1, len(r.loss_history) + 1)),
+                lambda r: r.epoch_history,
                 lambda r: r.loss_history,
             ),
             (
@@ -100,7 +100,7 @@ class BenchmarkAnalyzer:
                 "Accuracy vs Epoch",
                 "Accuracy (%)",
                 "Epoch",
-                lambda r: list(range(1, len(r.accuracy_history) + 1)),
+                lambda r: r.epoch_history,
                 lambda r: r.accuracy_history,
             ),
         ]

@@ -18,7 +18,6 @@ class BenchmarkableOptimizer(Protocol):
                 - evaluate(params) -> float: Evaluate a parameter vector
                 - evaluate_with_grad(params) -> (loss, grad): Evaluate and get gradients
                 - grad(params) -> ndarray: Get gradients
-                - get_predictions(params) -> (predictions, targets)
                 - batch_size: Number of samples in current batch
                 - param_count: Total number of parameters
 
@@ -30,5 +29,7 @@ class BenchmarkableOptimizer(Protocol):
             Metrics (database_reaches, gradient_count) are tracked
             automatically when you call evaluator methods
             The optimizer owns its parameter vectors, the evaluator does not expose them.
+            Set self.params to your current answer before returning: it is what gets scored
+            (a population method: its mean or its best candidate).
         """
         ...

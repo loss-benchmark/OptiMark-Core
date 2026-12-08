@@ -12,6 +12,8 @@ The core idea is to decouple the optimizers from the `ModelEvaluator`'s internal
     -   This is the most critical file. Any class that implements the `step(self, evaluator: ModelEvaluator) -> bool` method implicitly satisfies this protocol.
     -   Your optimizer does **not** need to inherit from anything in this package, as long as it has a compliant `step` method and a `get_output_type` class method.
 
+-   **`self.params` is the optimizer's answer.** After every `step()`, the benchmark scores whatever `self.params` holds, so set it to your current solution before returning (for a population method, its mean or its best candidate). Candidates you evaluate but never write to `self.params` are not scored.
+
 -   **`benchmark_optimizer.py`**: Defines an optional `BenchmarkOptimizer` base class.
     -   It provides a standard `__init__` that stores initial parameters and a configuration dictionary.
     -   It requires subclasses to implement `step()` and `get_output_type()`.

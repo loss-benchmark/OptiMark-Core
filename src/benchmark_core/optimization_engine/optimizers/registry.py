@@ -17,7 +17,7 @@ BUILTIN_OPTIMIZERS = {
     "numpy_sgd": (NumpySGD, {"lr": 0.01}),
     "numpy_sgd_momentum": (NumpySGD, {"lr": 0.01, "momentum": 0.9}),
     "numpy_cma-es": (NumpyCMAES, {"sigma": 0.1}),
-    "numpy_de": (NumpyDifferentialEvolution, {"pop_size": 50, "F": 0.8, "CR": 0.7}),
+    "numpy_de": (NumpyDifferentialEvolution, {"pop_size": 10, "F": 0.8, "CR": 0.7}),
     "numpy_des": (NumpyDES, {"pop_size": 20, "sigma": 0.5}),
 }
 
@@ -48,7 +48,7 @@ else:
             "sgd": (CupySGD, {"lr": 0.01}),
             "sgd_momentum": (CupySGD, {"lr": 0.01, "momentum": 0.9}),
             "cma-es": (CupyCMAES, {"sigma": 0.1}),
-            "de": (CupyDifferentialEvolution, {"pop_size": 50, "F": 0.8, "CR": 0.7}),
+            "de": (CupyDifferentialEvolution, {"pop_size": 10, "F": 0.8, "CR": 0.7}),
             "des": (CupyDES, {"pop_size": 20, "sigma": 0.5}),
         }
     )

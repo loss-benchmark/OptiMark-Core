@@ -36,6 +36,8 @@ def load_custom_optimizer(path: str):
     raise ValueError(f"No valid optimizer class found in file: {path}")
 
 
+VERIFY_STEPS = 20  # steps run in the functional test before checking that self.params moved
+
 # Configure logging
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 logger = logging.getLogger(__name__)
@@ -241,6 +243,13 @@ def main():
                 "step() method returns a boolean value (bool)", False, f"Returned unexpected type: {type(result)}"
             )
 
+        # A few more steps on new batches: some optimizers move self.params only after several steps.
+        steps_run = 1
+        while steps_run < VERIFY_STEPS and result is False:
+            evaluator.set_batch(torch.randn(4, 10), torch.randint(0, 2, (4,)))
+            result = opt_instance.step(evaluator)
+            steps_run += 1
+
         if db_reaches > 0 or grad_count > 0:
             print_status(
                 "Integration with ModelEvaluator (metrics tracking)",
@@ -254,21 +263,29 @@ def main():
                 "Warning: Optimizer did not call evaluate(params) or evaluate_with_grad(params)!",
             )
 
-        opt_internal_params = getattr(opt_instance, "params", initial_params)
+        opt_internal_params = getattr(opt_instance, "params", None)
         opt_internal_params_np = (
             opt_internal_params.get() if hasattr(opt_internal_params, "get") else opt_internal_params
         )
         initial_params_np = raw_params
 
-        if np.array_equal(opt_internal_params_np, initial_params_np) and grad_count > 0:
+        if opt_internal_params is None or np.size(opt_internal_params_np) != initial_params_np.size:
+            all_passed = False
+            print_status(
+                "Optimizer exposes self.params",
+                False,
+                f"The benchmark scores self.params, which must hold {initial_params_np.size} values "
+                f"(found: {None if opt_internal_params is None else np.size(opt_internal_params_np)}).",
+            )
+        elif np.array_equal(opt_internal_params_np, initial_params_np) and (db_reaches > 0 or grad_count > 0):
             has_warnings = True
             print_warning(
                 "Parameter mutation verification",
-                "The parameters did not change after step(). This can be valid for optimizers "
-                "that intentionally delay their first update.",
+                f"self.params did not change after {steps_run} step(s), although the optimizer evaluated "
+                "candidates. The benchmark scores self.params, so set it to your current solution in step().",
             )
         else:
-            print_status("Parameter mutation verification", True)
+            print_status("Parameter mutation verification", True, f"Checked after {steps_run} step(s)")
 
     except Exception as e:
         all_passed = False

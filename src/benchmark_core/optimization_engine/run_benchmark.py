@@ -57,6 +57,18 @@ def main():
     parser.add_argument("--max-epochs", type=int, default=None)
     parser.add_argument("--max-steps", type=int, default=None)
     parser.add_argument("--batch-size", type=int, default=32)
+    parser.add_argument(
+        "--eval-size",
+        type=int,
+        default=10_000,
+        help="Rows of the fixed set the results are measured on (default: 10000, whole dataset if smaller)",
+    )
+    parser.add_argument(
+        "--eval-every",
+        type=int,
+        default=None,
+        help="Samples between two measurements (default: dataset size / 20)",
+    )
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument(
         "--plot",
@@ -107,6 +119,8 @@ def main():
             random_seed=args.seed,
             report_dir=str(run_dir),
             verbose_ipc=args.verbose_ipc,
+            eval_size=args.eval_size,
+            eval_every=args.eval_every,
         )
 
         model_results = runner.compare(optimizers)

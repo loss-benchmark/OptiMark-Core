@@ -9,6 +9,7 @@ Abstract:
 TODO: 5. Plotting
 """
 
+import csv
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -18,7 +19,7 @@ import numpy as np
 import torch
 from torch.nn import CrossEntropyLoss
 from torch.nn.utils import parameters_to_vector, vector_to_parameters
-from torch.utils.data import DataLoader
+from torch.utils.data import DataLoader, Subset
 
 from benchmark_core.custom_logging import Log
 from benchmark_core.datasets import DATA_SETS, MODELS
@@ -30,7 +31,7 @@ from benchmark_core.optimization_engine.ipc import (
     handle_ipc_operation,
     shutdown_ipc_worker,
 )
-from benchmark_core.optimization_engine.models import Operation
+from benchmark_core.optimization_engine.models import Operation, OperationResponse
 from benchmark_core.optimization_engine.optimizer_protocols import BenchmarkableOptimizer
 
 
@@ -58,6 +59,7 @@ class BenchmarkResult:
     gradient_history: list[int] = field(default_factory=list)
     database_reaches_history: list[int] = field(default_factory=list)
     time_history: list[float] = field(default_factory=list)
+    epoch_history: list[float] = field(default_factory=list)
 
     model_name: str = "default"
 
@@ -143,6 +145,8 @@ class BenchmarkRunner:
         device: str | None = None,
         report_dir: str = "reports",
         verbose_ipc: bool = False,
+        eval_size: int = 10_000,
+        eval_every: int | None = None,
     ):
         if dataset_name not in DATA_SETS:
             raise ValueError(f"Unknown dataset: {dataset_name}. Registered: {sorted(DATA_SETS)}")
@@ -167,6 +171,17 @@ class BenchmarkRunner:
 
         self.dataset = DATA_SETS[dataset_name]["data_set"]()
         self.model_factory = models[model_name]
+
+        # Loss and accuracy are measured on a fixed set outside the budget
+        eval_set = self.dataset
+        if len(eval_set) > eval_size:
+            rows = torch.randperm(len(eval_set), generator=torch.Generator().manual_seed(random_seed))[:eval_size]
+            eval_set = Subset(eval_set, rows.tolist())
+        inputs, targets = next(iter(DataLoader(eval_set, batch_size=len(eval_set))))
+        self.eval_inputs = inputs.to(self.device)
+        self.eval_targets = targets.to(self.device)
+        # Samples consumed between two measurements, by default 20 per pass over the data.
+        self.eval_every = eval_every or max(1, len(self.dataset) // 20)
 
     def run(
         self,
@@ -194,6 +209,7 @@ class BenchmarkRunner:
         model.to(self.device)
 
         initial_params = parameters_to_vector(model.parameters()).detach().clone()
+        start_params = initial_params.clone()  # initial_params is shared with the worker and gets overwritten
 
         # metric counters
         gradient_count = 0
@@ -235,11 +251,35 @@ class BenchmarkRunner:
         gradient_history = []
         database_reaches_history = []
         time_history = []
+        epoch_history = []
         step_count = 0
         epoch_count = 0
+        epoch_progress = 0.0
         stop_reason = None
 
         start_time = time.time()
+        eval_seconds = 0.0
+        next_eval = 0
+
+        def measure() -> None:
+            """Loss and accuracy of the optimizer's current solution on the fixed set; not counted, not timed."""
+            nonlocal eval_seconds, next_eval
+            started = time.time()
+            vector_to_parameters(shared["best_params"], model.parameters())
+            model.eval()
+            with torch.no_grad():
+                outputs = model(self.eval_inputs)
+                loss_history.append(criterion(outputs, self.eval_targets).item())
+                accuracy_history.append(100 * (outputs.argmax(1) == self.eval_targets).float().mean().item())
+            eval_seconds += time.time() - started
+            gradient_history.append(gradient_count)
+            database_reaches_history.append(database_reaches)
+            epoch_history.append(epoch_progress)
+            time_history.append(time.time() - start_time - eval_seconds)
+            while next_eval <= database_reaches:
+                next_eval += self.eval_every
+
+        measure()
 
         opt_process.start()
         child_opt.close()
@@ -254,20 +294,7 @@ class BenchmarkRunner:
                 epoch_correct = 0
                 epoch_total = 0
 
-                for inputs, targets in train_loader:
-                    # Checking stop conditions BEFORE step
-                    if (
-                        self.stop_condition.max_gradient_count
-                        and gradient_count >= self.stop_condition.max_gradient_count
-                    ):
-                        stop_reason = StopReason.GRADIENT_LIMIT
-                        break
-                    if (
-                        self.stop_condition.max_database_reaches
-                        and database_reaches >= self.stop_condition.max_database_reaches
-                    ):
-                        stop_reason = StopReason.DATABASE_LIMIT
-                        break
+                for batch_index, (inputs, targets) in enumerate(train_loader):
                     if self.stop_condition.max_steps and step_count >= self.stop_condition.max_steps:
                         stop_reason = StopReason.MAX_STEPS
                         break
@@ -277,15 +304,31 @@ class BenchmarkRunner:
                     if int(shared["batch_size"].item()) != evaluator.batch_size:
                         shared["batch_size"][0] = evaluator.batch_size
 
-                    msg = handle_ipc_operation(msg, parent_opt, evaluator, shared)
+                    # One batch per optimizer step: every request until the step ends sees this batch
+                    while msg not in (Operation.STEP_END, Operation.CONVERGED):
+                        # Checking stop conditions BEFORE every request
+                        if (
+                            self.stop_condition.max_gradient_count
+                            and gradient_count >= self.stop_condition.max_gradient_count
+                        ):
+                            stop_reason = StopReason.GRADIENT_LIMIT
+                            break
+                        if (
+                            self.stop_condition.max_database_reaches
+                            and database_reaches >= self.stop_condition.max_database_reaches
+                        ):
+                            stop_reason = StopReason.DATABASE_LIMIT
+                            break
+                        msg = handle_ipc_operation(msg, parent_opt, evaluator, shared)
+                    if stop_reason is not None:
+                        break
 
-                    if msg == Operation.CONVERGED:
-                        converged = True
-
+                    converged = msg == Operation.CONVERGED
                     step_count += 1
+                    epoch_progress = epoch_count + (batch_index + 1) / len(train_loader)
 
                     vector_to_parameters(
-                        shared["params"],
+                        shared["best_params"],
                         model.parameters(),
                     )
 
@@ -310,25 +353,25 @@ class BenchmarkRunner:
                         save_interval=self.log_interval,
                     )
 
+                    if database_reaches >= next_eval or converged:
+                        measure()
+
                     if converged:
                         stop_reason = StopReason.OPTIMIZER_CONVERGED
                         break
 
-
+                    parent_opt.send(OperationResponse.OK)
+                    msg = parent_opt.recv()
 
                 if epoch_losses:
                     avg_loss = sum(epoch_losses) / len(epoch_losses)
                     accuracy = 100 * epoch_correct / epoch_total
-                    loss_history.append(avg_loss)
-                    accuracy_history.append(accuracy)
-                    gradient_history.append(gradient_count)
-                    database_reaches_history.append(database_reaches)
-                    time_history.append(time.time() - start_time)
 
                     if not self.verbose_ipc:
                         print(
-                            f"Epoch {epoch_count+1}: loss={avg_loss:.4f}, "
-                            f"acc={accuracy:.2f}%, grads={gradient_count}, "
+                            f"Epoch {epoch_count+1}: batch_loss={avg_loss:.4f}, "
+                            f"batch_acc={accuracy:.2f}%, eval_loss={loss_history[-1]:.4f}, "
+                            f"eval_acc={accuracy_history[-1]:.2f}%, grads={gradient_count}, "
                             f"db_reaches={database_reaches}"
                         )
                 if stop_reason is not None:
@@ -339,11 +382,35 @@ class BenchmarkRunner:
                 if self.stop_condition.max_epochs and epoch_count >= self.stop_condition.max_epochs:
                     stop_reason = StopReason.EPOCH_LIMIT
                     break
+
+            if database_reaches_history[-1] != database_reaches:
+                measure()
+            if step_count and torch.equal(shared["best_params"], start_params):
+                print(
+                    f"WARNING: {name}: optimizer.params still equals the initial weights after {step_count} steps, "
+                    "so the result is that of the untrained model. Either step() never sets self.params "
+                    "(results are measured on it), or the optimizer found nothing better than the start."
+                )
         finally:
             shutdown_ipc_worker(parent_opt, opt_process)
 
-        wall_time = time.time() - start_time
+        wall_time = time.time() - start_time - eval_seconds
         log.save_to_csv()
+
+        with open(Path(self.report_dir) / f"{Path(name).stem}-{self.model_name}-eval.csv", "w", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow(["samples", "gradients", "epoch", "time", "eval_loss", "eval_accuracy"])
+            writer.writerows(
+                zip(
+                    database_reaches_history,
+                    gradient_history,
+                    [round(e, 4) for e in epoch_history],
+                    [round(t, 3) for t in time_history],
+                    [round(v, 4) for v in loss_history],
+                    [round(v, 2) for v in accuracy_history],
+                    strict=True,
+                )
+            )
 
         final_loss = loss_history[-1] if loss_history else float("inf")
         final_accuracy = accuracy_history[-1] if accuracy_history else 0.0
@@ -365,6 +432,7 @@ class BenchmarkRunner:
             gradient_history=gradient_history,
             database_reaches_history=database_reaches_history,
             time_history=time_history,
+            epoch_history=epoch_history,
         )
 
     def compare(
@@ -390,6 +458,7 @@ class BenchmarkRunner:
         print(f"Dataset:    {self.dataset_name}")
         print(f"Model:      {self.model_name}")
         print(f"Batch size: {self.batch_size}")
+        print(f"Eval set:   {len(self.eval_targets)} rows, every {self.eval_every} samples")
         print(f"Seed:       {self.random_seed}")
         print(f"Stop:       {', '.join(stop_parts)}")
         print(f"{'=' * 60}")

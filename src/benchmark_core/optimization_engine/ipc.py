@@ -51,11 +51,16 @@ def optimizer_worker(
 
         while True:
             converged = optimizer.step(evaluator)
+            # What the optimizer reports as its current solution
+            shared["best_params"].copy_(evaluator._to_tensor(optimizer.params))
 
             if converged:
                 shared["params"].copy_(evaluator._to_tensor(optimizer.params))
                 pipe.send(Operation.CONVERGED)
                 break
+            pipe.send(Operation.STEP_END)
+            if pipe.recv() == OperationResponse.STOP:
+                raise EOFError()
     except EOFError:
         pass
     except Exception:
@@ -82,6 +87,7 @@ def create_ipc_worker(
     raw_shared = {
         "params": initial_params.share_memory_(),
         "grad": torch.zeros_like(initial_params).share_memory_(),
+        "best_params": initial_params.clone().share_memory_(),
         "loss": torch.zeros(1, dtype=initial_params.dtype).share_memory_(),
         "batch_size": torch.tensor([initial_batch_size], dtype=torch.int).share_memory_(),
         "param_count": torch.tensor([param_count], dtype=torch.int).share_memory_(),

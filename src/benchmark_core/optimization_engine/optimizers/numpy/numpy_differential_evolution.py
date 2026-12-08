@@ -24,12 +24,16 @@ class NumpyDifferentialEvolution(NumpyBenchmarkOptimizer):
         F: float = 0.8,  # Differential weight (0.5 - 1.0)
         CR: float = 0.7,  # Crossover probability (0.0 - 1.0)
         bounds_radius: float = 2.0,  # Used if explicit bounds aren't in config
+        reevaluate_parents: bool = False,  # Re-score each parent on the trial's batch (2x evaluations); no gain measured
         **config,
     ):
         super().__init__(initial_params, **config)
         self.F = F
         self.CR = CR
+        if pop_size < 4:
+            raise ValueError("DE/rand/1 needs pop_size >= 4 (target plus three distinct others)")
         self.pop_size = pop_size
+        self.reevaluate_parents = reevaluate_parents
         self.dim = len(initial_params)
 
         # 1. Define Bounds
@@ -75,13 +79,11 @@ class NumpyDifferentialEvolution(NumpyBenchmarkOptimizer):
 
         # 1. Mutation (DE/rand/1)
         # Vectorized selection of r1, r2, r3
-        # TODO: Make it compliant with r1 != r2 != r3 != target from orignal paper
-        r1 = np.random.randint(0, self.pop_size, self.pop_size)
-        r2 = np.random.randint(0, self.pop_size, self.pop_size)
-        r3 = np.random.randint(0, self.pop_size, self.pop_size)
-
-        # Verification mask to ensure distinctness (simple retry logic for collisions is common)
-        # For simplicity/speed in this snippet, we proceed. In strict DE, we resample collisions.
+        # r1, r2, r3 distinct and different from the target, as in the original paper:
+        # for every target i, the three smallest of random keys, with key i pushed last.
+        keys = np.random.rand(self.pop_size, self.pop_size)
+        keys[np.arange(self.pop_size), np.arange(self.pop_size)] = 2.0
+        r1, r2, r3 = np.argsort(keys, axis=1)[:, :3].T
 
         v_donor = self.population[r1] + self.F * (self.population[r2] - self.population[r3])
         v_donor = self._ensure_bounds(v_donor)
@@ -99,6 +101,9 @@ class NumpyDifferentialEvolution(NumpyBenchmarkOptimizer):
         # 3. Greedy selection with trial evaluation
         for i in range(self.pop_size):
             f_trial = evaluator.evaluate(u_trials[i])
+            if self.reevaluate_parents:
+                # The stored fitness comes from an earlier batch; within one step the batch is the same
+                self.fitness[i] = evaluator.evaluate(self.population[i])
 
             if f_trial <= self.fitness[i]:
                 self.population[i] = u_trials[i]
