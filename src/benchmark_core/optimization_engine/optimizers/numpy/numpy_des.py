@@ -173,7 +173,7 @@ class NumpyDES(NumpyBenchmarkOptimizer):
             best_idx = np.argmin(self.fitness)
             self.best_fit = self.fitness[best_idx]
             self.params = self.population[:, best_idx].copy()
-            
+
             self._initialized = True
             return False
 
@@ -266,5 +266,4 @@ class NumpyDES(NumpyBenchmarkOptimizer):
         # Smoothed mean used for cleaner plotting
         self.params = cumMeanRepaired.copy()
 
-        
         return False

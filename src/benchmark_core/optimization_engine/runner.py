@@ -88,29 +88,23 @@ class StopCondition:
     max_epochs: int | None = None
     max_steps: int | None = None
 
-
-
     def __post_init__(self):
 
         _limits = {
             "max_gradient_count": self.max_gradient_count,
             "max_database_reaches": self.max_database_reaches,
             "max_epochs": self.max_epochs,
-            "max_steps": self.max_steps
+            "max_steps": self.max_steps,
         }
 
-
-        if all(
-            v is None
-            for v in _limits.values()
-        ):
+        if all(v is None for v in _limits.values()):
             raise ValueError("At least one stop condition required")
 
-        invalid_conditions = [limit for limit, val in _limits.items() if val is not None and val<=0]
+        invalid_conditions = [limit for limit, val in _limits.items() if val is not None and val <= 0]
         if invalid_conditions:
             raise ValueError("Condition requirements needs to be greater than 0")
 
-        # max_gradient_count can stop only gradient based optimizers therefore 
+        # max_gradient_count can stop only gradient based optimizers therefore
         # in case user provide both types of optimizers one limit that can stop both types of optimizers
         # needs to be provided
         if all(v is None for v in (self.max_database_reaches, self.max_epochs, self.max_steps)):
@@ -119,7 +113,6 @@ class StopCondition:
                 "Also set max_database_reaches, max_epochs or max_steps "
                 "(CLI: --max-db-reaches, --max-epochs or --max-steps)."
             )
-
 
 
 class BenchmarkRunner:
@@ -238,7 +231,7 @@ class BenchmarkRunner:
             optimizer_class=optimizer_class,
             optimizer_config=optimizer_config,
             verbose_ipc=self.verbose_ipc,
-            random_seed=self.random_seed
+            random_seed=self.random_seed,
         )
 
         log = Log(
@@ -369,7 +362,7 @@ class BenchmarkRunner:
 
                     if not self.verbose_ipc:
                         print(
-                            f"Epoch {epoch_count+1}: batch_loss={avg_loss:.4f}, "
+                            f"Epoch {epoch_count + 1}: batch_loss={avg_loss:.4f}, "
                             f"batch_acc={accuracy:.2f}%, eval_loss={loss_history[-1]:.4f}, "
                             f"eval_acc={accuracy_history[-1]:.2f}%, grads={gradient_count}, "
                             f"db_reaches={database_reaches}"

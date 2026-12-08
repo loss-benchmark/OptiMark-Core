@@ -48,5 +48,5 @@ class NumpyRMSProp(NumpyBenchmarkOptimizer):
             step_val = grad / avg
 
         self.params = self.params - self.lr * step_val
-        
+
         return False

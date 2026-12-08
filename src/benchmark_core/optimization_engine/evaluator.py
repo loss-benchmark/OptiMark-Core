@@ -29,7 +29,8 @@ class ModelEvaluator:
     - `evaluate(params: object) -> float`: Evaluates supplied parameters and returns the loss.
     - `evaluate_with_grad(params: object) -> Tuple[float, object]`: Performs a forward and backward pass, returning loss
       and gradients (DTO-converted).
-    - `get_predictions(params: object) -> Tuple[object, object]`: Retrieves model predictions and targets (DTO-converted).
+    - `get_predictions(params: object) -> Tuple[object, object]`: Retrieves model predictions and targets
+      (DTO-converted).
     - `batch_size() -> int`: Returns the number of samples in the current batch.
     - `param_count() -> int`: Returns the total number of model parameters.
     """

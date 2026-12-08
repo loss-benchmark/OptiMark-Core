@@ -47,5 +47,4 @@ class NumpyAdamW(NumpyBenchmarkOptimizer):
         else:
             self.params = self.params - self.lr * step_val
 
-        
         return False

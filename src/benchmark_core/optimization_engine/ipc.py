@@ -1,10 +1,9 @@
 import importlib.util
 import multiprocessing as mp
 import traceback
-
-import numpy as np
 from multiprocessing.connection import Connection
 
+import numpy as np
 import torch
 from torch import Tensor
 
@@ -31,13 +30,14 @@ def optimizer_worker(
     shared: dict,
     optimizer_class: type[BenchmarkableOptimizer] | str,
     optimizer_config: dict,
-    random_seed: int
+    random_seed: int,
 ):
     try:
         torch.manual_seed(random_seed)
         np.random.seed(random_seed)
         try:
             import cupy
+
             cupy.random.seed(random_seed)
         except ImportError:
             pass
@@ -101,7 +101,7 @@ def create_ipc_worker(
 
     opt_process = ctx.Process(
         target=optimizer_worker,
-        args=(child_opt, shared, optimizer_class, optimizer_config,random_seed),
+        args=(child_opt, shared, optimizer_class, optimizer_config, random_seed),
         name="optimizer",
     )
     return shared, parent_opt, child_opt, opt_process

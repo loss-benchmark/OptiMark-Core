@@ -148,7 +148,7 @@ class CupyDES(CupyBenchmarkOptimizer):
             best_idx = np.argmin(self.fitness)
             self.best_fit = self.fitness[best_idx]
             self.params = self.population[:, best_idx].copy()
-            
+
             self._initialized = True
             return False
 
@@ -241,5 +241,4 @@ class CupyDES(CupyBenchmarkOptimizer):
         # Logging purposes only
         self.params = cumMeanRepaired.copy()
 
-        
         return False

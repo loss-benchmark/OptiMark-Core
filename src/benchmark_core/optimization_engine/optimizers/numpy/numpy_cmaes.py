@@ -44,5 +44,5 @@ class NumpyCMAES(NumpyBenchmarkOptimizer):
         # Set best params
         # For logging and statistic puroses only
         self.params = self.es.result.xfavorite
-        
+
         return bool(self.es.stop())

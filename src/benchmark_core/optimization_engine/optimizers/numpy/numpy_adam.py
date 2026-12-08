@@ -46,5 +46,5 @@ class NumpyAdam(NumpyBenchmarkOptimizer):
         v_hat = self.v / (1 - self.beta2**self.t)
 
         self.params = self.params - self.lr * m_hat / (np.sqrt(v_hat) + self.eps)
-        
+
         return False

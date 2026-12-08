@@ -24,7 +24,7 @@ class CupyDifferentialEvolution(CupyBenchmarkOptimizer):
         F: float = 0.8,  # Differential weight (0.5 - 1.0)
         CR: float = 0.7,  # Crossover probability (0.0 - 1.0)
         bounds_radius: float = 2.0,  # Used if explicit bounds aren't in config
-        reevaluate_parents: bool = False,  # Re-score each parent on the trial's batch (2x evaluations); no gain measured
+        reevaluate_parents: bool = False,  # Re-score each parent on the trial's batch (2x evaluations), no gain seen
         **config,
     ):
         super().__init__(initial_params, **config)
@@ -112,5 +112,5 @@ class CupyDifferentialEvolution(CupyBenchmarkOptimizer):
         # 4. Update global best for the protocol
         best_idx = np.argmin(self.fitness)
         self.params = self.population[best_idx]
-        
+
         return False

@@ -19,11 +19,11 @@ class NumpyCSO(NumpyBenchmarkOptimizer):
         **config,
     ):
         super().__init__(initial_params, **config)
-        
+
         # Swarm size must be even to allow for exact pairwise competition
         self.pop_size = pop_size if pop_size % 2 == 0 else pop_size + 1
         self.dim = len(initial_params)
-        
+
         # Dynamically set the social factor (phi) if not explicitly provided
         if phi is None:
             if self.pop_size <= 100:
@@ -50,7 +50,7 @@ class NumpyCSO(NumpyBenchmarkOptimizer):
             size=(self.pop_size, self.dim),
         )
         self.population[0] = initial_params
-        
+
         self.velocity = np.zeros((self.pop_size, self.dim), dtype=float)
 
         self.fitness = np.full(self.pop_size, np.inf)
@@ -65,44 +65,44 @@ class NumpyCSO(NumpyBenchmarkOptimizer):
         if not self._initialized:
             for i in range(self.pop_size):
                 self.fitness[i] = evaluator.evaluate(self.population[i])
-            
+
             best_idx = np.argmin(self.fitness)
             self.params = self.population[best_idx].copy()
             self._initialized = True
             return False
 
         half = self.pop_size // 2
-        
+
         # 1. Random Pairwise Allocation
         indices = np.random.permutation(self.pop_size)
         group1 = indices[:half]
         group2 = indices[half:]
-        
+
         # 2. Competition
         # mask is True where group1 particle is better (lower fitness) than group2 particle
         mask = self.fitness[group1] <= self.fitness[group2]
-        
+
         winners = np.where(mask, group1, group2)
         losers = np.where(mask, group2, group1)
-        
+
         # 3. Learning Strategy Preparation
         mean_X = np.mean(self.population, axis=0)
-        
+
         R1 = np.random.rand(half, self.dim)
         R2 = np.random.rand(half, self.dim)
         R3 = np.random.rand(half, self.dim)
-        
+
         # 4. Vectorized Velocity and Position Updates for Losers
         # V_l(t+1) = R1*V_l(t) + R2*(X_w(t) - X_l(t)) + phi*R3*(mean_X - X_l(t))
         self.velocity[losers] = (
-            R1 * self.velocity[losers] + 
-            R2 * (self.population[winners] - self.population[losers]) + 
-            self.phi * R3 * (mean_X - self.population[losers])
+            R1 * self.velocity[losers]
+            + R2 * (self.population[winners] - self.population[losers])
+            + self.phi * R3 * (mean_X - self.population[losers])
         )
-        
+
         self.population[losers] = self.population[losers] + self.velocity[losers]
         self.population[losers] = self._ensure_bounds(self.population[losers])
-        
+
         # 5. Evaluation (Evaluate ONLY the losers)
         for idx in losers:
             self.fitness[idx] = evaluator.evaluate(self.population[idx])
@@ -110,5 +110,5 @@ class NumpyCSO(NumpyBenchmarkOptimizer):
         # Update global best for the protocol tracking
         best_idx = np.argmin(self.fitness)
         self.params = self.population[best_idx].copy()
-        
+
         return False
