@@ -46,7 +46,7 @@ uv run -m benchmark_core.optimization_engine.run_benchmark --dataset student_per
 ```sh
 uv run -m benchmark_core.optimization_engine.run_benchmark \
     --dataset credit_score \
-    --model credit_score_light credit_score_medium \
+    --model light medium \
     --optimizer numpy_adam numpy_sgd_momentum numpy_cma-es \
     --max-epochs 20 \
     --max-db-reaches 500000 \
@@ -98,18 +98,16 @@ Every run gets its own folder `reports/<first optimizer>-<dataset>-<YYYYMMDD-HHM
 | `credit_score` | 100 000 | 47 | 3 |
 | `student_performance` | 2 392 | 12 | 5 |
 
-**Models:** every dataset gets the presets `micro` (8), `light` (32), `medium` (64-64) and `heavy` (128-128-64), see section 7. `micro` is small enough for simple gradient-free methods. Each dataset also has its own: `credit_score_light|medium|heavy` and `student_performance_light|medium|heavy`. An unknown name prints the list of available ones.
+**Models:** `--model micro`, `light`, `medium` or `heavy` (default `light`). Both datasets define their own `light`, `medium` and `heavy` (section 7), sized for that dataset, so the same name means a different network on each:
 
-The dataset-specific sizes are relative to that dataset, not to the presets, so `light` and `heavy` mean different scales depending on the model family:
+| `--model` | `credit_score` hidden layers | Parameters | `student_performance` hidden layers | Parameters |
+|---|---|---|---|---|
+| `micro` | 8 | 411 | 8 | 149 |
+| `light` | 256-256 | 78 851 | 16-5 | 323 |
+| `medium` | 256-256-64 | 94 723 | 30-12-5 | 857 |
+| `heavy` | 256-256-128-64 | 119 427 | 30-16-8-5 | 1 097 |
 
-| `--model` | Hidden layers | Parameters (`credit_score`) | Parameters (`student_performance`) |
-|---|---|---|---|
-| `micro` | 8 | 411 | 149 |
-| `light` / `medium` / `heavy` | 32 / 64-64 / 128-128-64 | 1 635 / 7 427 / 31 107 | 581 / 5 317 / 26 757 |
-| `credit_score_light` / `_medium` / `_heavy` | 256-256 / 256-256-64 / 256-256-128-64 | 78 851 / 94 723 / 119 427 | – |
-| `student_performance_light` / `_medium` / `_heavy` | 16-5 / 30-12-5 / 30-16-8-5 | – | 323 / 857 / 1 097 |
-
-Compare results by parameter count, not by the size word: `credit_score_light` is larger than the `heavy` preset, and `student_performance_heavy` is smaller than the `light` preset.
+`micro` is the same preset on every dataset and is small enough for simple gradient-free methods. Compare results across datasets by parameter count, not by the size word.
 
 **Optimizers:** `numpy_adam`, `numpy_adamw`, `numpy_lion`, `numpy_rmsprop`, `numpy_sgd`, `numpy_sgd_momentum`, `numpy_cma-es`, `numpy_de`, `numpy_des`. With CuPy installed, the same set is also available on GPU without the `numpy_` prefix. Their hyperparameters are in `optimizers/registry.py`.
 
@@ -220,7 +218,7 @@ MODELS = {
 }
 ```
 
-It is picked up by its file name and selected with `--dataset <id> --model wide`. Any `nn.Module` works; `mlp(...)` builds one like the presets. Reusing a preset's name replaces that preset for the dataset.
+It is picked up by its file name and selected with `--dataset <id> --model wide`. Any `nn.Module` works; `mlp(...)` builds one like the presets. Reusing a preset's name (`light`, `medium`, `heavy`, `micro`) replaces that preset for this dataset only; `credit_score.py` and `student_performance.py` do this for `light`, `medium` and `heavy`.
 
 ## 8. Development
 

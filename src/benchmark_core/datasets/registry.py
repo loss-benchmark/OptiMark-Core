@@ -60,6 +60,7 @@ def custom_networks(dataset_id: str) -> dict[str, ModelFactory]:
 def register(dataset_id: str, path: Path) -> None:
     source = ArrayDataset(path)
     factories = {**preset_factories(), **custom_networks(dataset_id)}
+    factories["default"] = factories["light"]  # follows a custom "light" as well
     DATA_SETS[dataset_id] = {"data_set": source.dataset}
     # The runner calls these without arguments; the shape comes from the data,
     # which the runner has already loaded by then, so nothing is read twice.

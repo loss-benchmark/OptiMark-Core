@@ -113,6 +113,16 @@ def test_custom_network_is_added_for_its_dataset_only(data_dir, custom_package):
     assert "linear" not in registry.MODELS["ds02"]
 
 
+def test_custom_network_replaces_the_preset_of_the_same_name(data_dir, custom_package):
+    (custom_package / "ds01.py").write_text(
+        "import torch.nn as nn\nMODELS = {'light': lambda n_features, n_classes: nn.Linear(n_features, n_classes)}\n"
+    )
+    registry.discover(data_dir)
+    assert isinstance(registry.MODELS["ds01"]["light"](), torch.nn.Linear)
+    assert isinstance(registry.MODELS["ds01"]["default"](), torch.nn.Linear)
+    assert not isinstance(registry.MODELS["ds02"]["light"](), torch.nn.Linear)
+
+
 def test_custom_network_without_models_dict_is_rejected(data_dir, custom_package):
     (custom_package / "ds01.py").write_text("MODELS = 3\n")
     with pytest.raises(TypeError, match="MODELS"):
