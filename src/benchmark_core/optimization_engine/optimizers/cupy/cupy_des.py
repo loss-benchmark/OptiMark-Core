@@ -1,3 +1,5 @@
+import math
+
 import cupy as np
 import scipy.special
 
@@ -10,6 +12,25 @@ class CupyDES(CupyBenchmarkOptimizer):
     Pure NumPy implementation of Differential Evolution Strategy (DES)
     with Historical Memory and Lamarckian/Darwinian boundary handling.
     """
+
+    @staticmethod
+    def _expected_norm(dim: int) -> float:
+        """
+        E[||N(0, I_dim)||].
+        Uses an asymptotic approximation for high dimensions to avoid
+        overflow/NaN from gamma-ratio evaluation.
+        """
+        if dim <= 0:
+            raise ValueError("dim must be positive")
+
+        d = float(dim)
+        if dim > 200:
+            return math.sqrt(d) * (1.0 - 1.0 / (4.0 * d) + 1.0 / (21.0 * d * d))
+
+        chi = math.sqrt(2.0) * scipy.special.gamma((dim + 1) / 2.0) / scipy.special.gamma(dim / 2.0)
+        if not math.isfinite(chi) or chi <= 0.0:
+            return math.sqrt(d) * (1.0 - 1.0 / (4.0 * d) + 1.0 / (21.0 * d * d))
+        return float(chi)
 
     def __init__(
         self,
@@ -51,7 +72,7 @@ class CupyDES(CupyBenchmarkOptimizer):
         self.histSize = config.get("history", int(np.ceil(6 + np.ceil(3 * np.sqrt(self.dim)))))
 
         # Constants
-        self.chiN = np.sqrt(2) * scipy.special.gamma((self.dim + 1) / 2) / scipy.special.gamma(self.dim / 2)
+        self.chiN = self._expected_norm(self.dim)
         self.tol = 1e-6  # IMPORTANT - another diff, in R it is 1e-12, but in paper it is 1e-6
 
         # State
@@ -77,7 +98,8 @@ class CupyDES(CupyBenchmarkOptimizer):
         # Insert initial guess
         self.population[:, 0] = initial_params
 
-        self.cumMean = (self.upper + self.lower) / 2.0
+        # R code: centre of the box, which is its starting point
+        self.cumMean = initial_params.copy()
 
         self.fitness = np.full(self.lambda_, np.inf)
         self.best_fit = np.inf
@@ -98,14 +120,19 @@ class CupyDES(CupyBenchmarkOptimizer):
         upper_b = self.upper[:, None]
         range_b = range_width[:, None]
 
-        # if out of bounds
-        too_low = repaired < lower_b
-        too_high = repaired > upper_b
-
-        # lower + abs(lower - x) % (upper - lower)
-        repaired[too_low] = lower_b[too_low] + np.abs(lower_b[too_low] - repaired[too_low]) % range_b[too_low]
+        # Broadcast-safe boundary repair:
+        # lower + abs(lower - x) % (upper - lower),
         # upper - abs(upper - x) % (upper - lower)
-        repaired[too_high] = upper_b[too_high] - np.abs(upper_b[too_high] - repaired[too_high]) % range_b[too_high]
+        repaired = np.where(
+            repaired < lower_b,
+            lower_b + np.mod(np.abs(lower_b - repaired), range_b),
+            repaired,
+        )
+        repaired = np.where(
+            repaired > upper_b,
+            upper_b - np.mod(np.abs(upper_b - repaired), range_b),
+            repaired,
+        )
 
         np.nan_to_num(repaired, copy=False, nan=np.finfo(np.float64).max)
         return repaired

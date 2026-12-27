@@ -97,7 +97,8 @@ class NumpyDES(NumpyBenchmarkOptimizer):
         # Insert initial guess
         self.population[:, 0] = initial_params
 
-        self.cumMean = (self.upper + self.lower) / 2.0
+        # R code: centre of the box, which is its starting point
+        self.cumMean = initial_params.copy()
 
         self.fitness = np.full(self.lambda_, np.inf)
         self.best_fit = np.inf

@@ -5,9 +5,13 @@ from benchmark_core.optimization_engine.optimizers.numpy.numpy_des import NumpyD
 from benchmark_core.optimization_engine.optimizers.numpy.numpy_differential_evolution import (
     NumpyDifferentialEvolution,
 )
+from benchmark_core.optimization_engine.optimizers.numpy.numpy_cso import NumpyCSO
 from benchmark_core.optimization_engine.optimizers.numpy.numpy_lion import NumpyLion
+from benchmark_core.optimization_engine.optimizers.numpy.numpy_openai_es import NumpyOpenAIES
+from benchmark_core.optimization_engine.optimizers.numpy.numpy_random_search import NumpyRandomSearch
 from benchmark_core.optimization_engine.optimizers.numpy.numpy_rmsprop import NumpyRMSProp
 from benchmark_core.optimization_engine.optimizers.numpy.numpy_sgd import NumpySGD
+from benchmark_core.optimization_engine.optimizers.numpy.numpy_shade import NumpySHADE
 
 BUILTIN_OPTIMIZERS = {
     "numpy_adam": (NumpyAdam, {"lr": 0.001}),
@@ -19,6 +23,10 @@ BUILTIN_OPTIMIZERS = {
     "numpy_cma-es": (NumpyCMAES, {"sigma": 0.1}),
     "numpy_de": (NumpyDifferentialEvolution, {"pop_size": 10, "F": 0.8, "CR": 0.7}),
     "numpy_des": (NumpyDES, {"pop_size": 20, "sigma": 0.5}),
+    "numpy_shade": (NumpySHADE, {"pop_size": 100, "memory_size": 100}),
+    "numpy_cso": (NumpyCSO, {"pop_size": 200}),
+    "numpy_openai-es": (NumpyOpenAIES, {"pop_size": 50, "sigma": 0.02, "lr": 0.01, "weight_decay": 0.005}),
+    "numpy_random_search": (NumpyRandomSearch, {"sigma": 0.1}),
 }
 
 # Every CuPy optimizer needs a CuPy build matching the host's CUDA toolkit. On a
@@ -34,6 +42,7 @@ try:
         CupyDifferentialEvolution,
     )
     from benchmark_core.optimization_engine.optimizers.cupy.cupy_lion import CupyLion
+    from benchmark_core.optimization_engine.optimizers.cupy.cupy_openai_es import CupyOpenAIES
     from benchmark_core.optimization_engine.optimizers.cupy.cupy_rmsprop import CupyRMSProp
     from benchmark_core.optimization_engine.optimizers.cupy.cupy_sgd import CupySGD
 except ImportError:
@@ -50,5 +59,6 @@ else:
             "cma-es": (CupyCMAES, {"sigma": 0.1}),
             "de": (CupyDifferentialEvolution, {"pop_size": 10, "F": 0.8, "CR": 0.7}),
             "des": (CupyDES, {"pop_size": 20, "sigma": 0.5}),
+            "openai-es": (CupyOpenAIES, {"pop_size": 50, "sigma": 0.02, "lr": 0.01, "weight_decay": 0.005}),
         }
     )

@@ -5,9 +5,12 @@ from benchmark_core.optimization_engine.optimizers.numpy.numpy_des import NumpyD
 from benchmark_core.optimization_engine.optimizers.numpy.numpy_differential_evolution import (
     NumpyDifferentialEvolution,
 )
+from benchmark_core.optimization_engine.optimizers.numpy.numpy_cso import NumpyCSO
 from benchmark_core.optimization_engine.optimizers.numpy.numpy_lion import NumpyLion
+from benchmark_core.optimization_engine.optimizers.numpy.numpy_openai_es import NumpyOpenAIES
 from benchmark_core.optimization_engine.optimizers.numpy.numpy_rmsprop import NumpyRMSProp
 from benchmark_core.optimization_engine.optimizers.numpy.numpy_sgd import NumpySGD
+from benchmark_core.optimization_engine.optimizers.numpy.numpy_shade import NumpySHADE
 from benchmark_core.optimization_engine.optimizers.registry import BUILTIN_OPTIMIZERS
 
 __all__ = [
@@ -19,6 +22,9 @@ __all__ = [
     "NumpyCMAES",
     "NumpyDifferentialEvolution",
     "NumpyDES",
+    "NumpySHADE",
+    "NumpyCSO",
+    "NumpyOpenAIES",
     "BUILTIN_OPTIMIZERS",
 ]
 
@@ -33,6 +39,7 @@ try:
         CupyDifferentialEvolution,
     )
     from benchmark_core.optimization_engine.optimizers.cupy.cupy_lion import CupyLion
+    from benchmark_core.optimization_engine.optimizers.cupy.cupy_openai_es import CupyOpenAIES
     from benchmark_core.optimization_engine.optimizers.cupy.cupy_rmsprop import CupyRMSProp
     from benchmark_core.optimization_engine.optimizers.cupy.cupy_sgd import CupySGD
 except ImportError:
@@ -47,4 +54,5 @@ else:
         "CupyCMAES",
         "CupyDifferentialEvolution",
         "CupyDES",
+        "CupyOpenAIES",
     ]
