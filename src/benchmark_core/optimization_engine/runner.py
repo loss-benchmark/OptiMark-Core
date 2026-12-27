@@ -22,7 +22,7 @@ from torch.nn.utils import parameters_to_vector, vector_to_parameters
 from torch.utils.data import DataLoader, Subset
 
 from benchmark_core.custom_logging import Log
-from benchmark_core.datasets import DATA_SETS, MODELS
+from benchmark_core.datasets import BATCH_SIZES, DATA_SETS, MODELS
 from benchmark_core.metrics.stop_metrics import StopReason
 from benchmark_core.optimization_engine.evaluator import ModelEvaluator
 from benchmark_core.optimization_engine.evaluator_dtos import PyTorchTensorEvaluatorDto
@@ -33,6 +33,8 @@ from benchmark_core.optimization_engine.ipc import (
 )
 from benchmark_core.optimization_engine.models import Operation, OperationResponse
 from benchmark_core.optimization_engine.optimizer_protocols import BenchmarkableOptimizer
+
+VAL_SPLIT_SEED = 778
 
 
 @dataclass
@@ -60,6 +62,8 @@ class BenchmarkResult:
     database_reaches_history: list[int] = field(default_factory=list)
     time_history: list[float] = field(default_factory=list)
     epoch_history: list[float] = field(default_factory=list)
+    val_loss_history: list[float] = field(default_factory=list)
+    val_accuracy_history: list[float] = field(default_factory=list)
 
     model_name: str = "default"
 
@@ -132,7 +136,7 @@ class BenchmarkRunner:
         dataset_name: str,
         stop_condition: StopCondition,
         model_name: str = "default",
-        batch_size: int = 32,
+        batch_size: int | None = None,
         random_seed: int = 2137,
         log_interval: int = 10,
         device: str | None = None,
@@ -140,6 +144,7 @@ class BenchmarkRunner:
         verbose_ipc: bool = False,
         eval_size: int = 10_000,
         eval_every: int | None = None,
+        val_frac: float = 0.0,
     ):
         if dataset_name not in DATA_SETS:
             raise ValueError(f"Unknown dataset: {dataset_name}. Registered: {sorted(DATA_SETS)}")
@@ -147,10 +152,17 @@ class BenchmarkRunner:
         if model_name not in models:
             raise ValueError(f"Unknown model for {dataset_name}: {model_name}. Available: {sorted(models)}")
 
+        if batch_size is None:
+            batch_size = BATCH_SIZES.get(dataset_name, {}).get(model_name)
+            if batch_size is None:
+                raise ValueError(
+                    f"No batch size for {dataset_name}/{model_name}: add it to BATCH_SIZES in "
+                    f"networks/custom/{dataset_name}.py, or pass batch_size (--batch-size) explicitly"
+                )
+
         self.dataset_name = dataset_name
         self.model_name = model_name
         self.stop_condition = stop_condition
-        self.batch_size = batch_size
         self.random_seed = random_seed
         self.log_interval = log_interval
         self.verbose_ipc = verbose_ipc
@@ -163,7 +175,20 @@ class BenchmarkRunner:
             self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
         self.dataset = DATA_SETS[dataset_name]["data_set"]()
+        # The validation split is part of the task, so it does not depend on the seed of the run.
+        self.val_inputs = self.val_targets = None
+        if val_frac > 0:
+            rows = torch.randperm(len(self.dataset), generator=torch.Generator().manual_seed(VAL_SPLIT_SEED)).tolist()
+            n_val = int(val_frac * len(self.dataset))
+            if not 0 < n_val < len(self.dataset):
+                raise ValueError(f"val_frac={val_frac} leaves no validation or no training rows")
+            val_set = Subset(self.dataset, rows[: min(n_val, eval_size)])
+            self.dataset = Subset(self.dataset, rows[n_val:])
+            inputs, targets = next(iter(DataLoader(val_set, batch_size=len(val_set))))
+            self.val_inputs = inputs.to(self.device)
+            self.val_targets = targets.to(self.device)
         self.model_factory = models[model_name]
+        self.batch_size = len(self.dataset) if batch_size == "full" else batch_size
 
         # Loss and accuracy are measured on a fixed set outside the budget
         eval_set = self.dataset
@@ -245,6 +270,8 @@ class BenchmarkRunner:
         database_reaches_history = []
         time_history = []
         epoch_history = []
+        val_loss_history = []
+        val_accuracy_history = []
         step_count = 0
         epoch_count = 0
         epoch_progress = 0.0
@@ -264,6 +291,10 @@ class BenchmarkRunner:
                 outputs = model(self.eval_inputs)
                 loss_history.append(criterion(outputs, self.eval_targets).item())
                 accuracy_history.append(100 * (outputs.argmax(1) == self.eval_targets).float().mean().item())
+                if self.val_inputs is not None:
+                    outputs = model(self.val_inputs)
+                    val_loss_history.append(criterion(outputs, self.val_targets).item())
+                    val_accuracy_history.append(100 * (outputs.argmax(1) == self.val_targets).float().mean().item())
             eval_seconds += time.time() - started
             gradient_history.append(gradient_count)
             database_reaches_history.append(database_reaches)
@@ -390,20 +421,22 @@ class BenchmarkRunner:
         wall_time = time.time() - start_time - eval_seconds
         log.save_to_csv()
 
+        header = ["samples", "gradients", "epoch", "time", "eval_loss", "eval_accuracy"]
+        columns = [
+            database_reaches_history,
+            gradient_history,
+            [round(e, 4) for e in epoch_history],
+            [round(t, 3) for t in time_history],
+            [round(v, 4) for v in loss_history],
+            [round(v, 2) for v in accuracy_history],
+        ]
+        if self.val_inputs is not None:
+            header += ["val_loss", "val_accuracy"]
+            columns += [[round(v, 4) for v in val_loss_history], [round(v, 2) for v in val_accuracy_history]]
         with open(Path(self.report_dir) / f"{Path(name).stem}-{self.model_name}-eval.csv", "w", newline="") as f:
             writer = csv.writer(f)
-            writer.writerow(["samples", "gradients", "epoch", "time", "eval_loss", "eval_accuracy"])
-            writer.writerows(
-                zip(
-                    database_reaches_history,
-                    gradient_history,
-                    [round(e, 4) for e in epoch_history],
-                    [round(t, 3) for t in time_history],
-                    [round(v, 4) for v in loss_history],
-                    [round(v, 2) for v in accuracy_history],
-                    strict=True,
-                )
-            )
+            writer.writerow(header)
+            writer.writerows(zip(*columns, strict=True))
 
         final_loss = loss_history[-1] if loss_history else float("inf")
         final_accuracy = accuracy_history[-1] if accuracy_history else 0.0
@@ -426,6 +459,8 @@ class BenchmarkRunner:
             database_reaches_history=database_reaches_history,
             time_history=time_history,
             epoch_history=epoch_history,
+            val_loss_history=val_loss_history,
+            val_accuracy_history=val_accuracy_history,
         )
 
     def compare(
@@ -452,6 +487,8 @@ class BenchmarkRunner:
         print(f"Model:      {self.model_name}")
         print(f"Batch size: {self.batch_size}")
         print(f"Eval set:   {len(self.eval_targets)} rows, every {self.eval_every} samples")
+        if self.val_inputs is not None:
+            print(f"Val set:    {len(self.val_targets)} rows, {len(self.dataset)} left for the batches")
         print(f"Seed:       {self.random_seed}")
         print(f"Stop:       {', '.join(stop_parts)}")
         print(f"{'=' * 60}")

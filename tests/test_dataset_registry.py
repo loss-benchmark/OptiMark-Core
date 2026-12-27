@@ -1,4 +1,5 @@
 import sys
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -16,6 +17,7 @@ N_FEATURES, N_CLASSES = 5, 3
 def empty_registries(monkeypatch):
     monkeypatch.setattr(registry, "DATA_SETS", {})
     monkeypatch.setattr(registry, "MODELS", {})
+    monkeypatch.setattr(registry, "BATCH_SIZES", {})
 
 
 @pytest.fixture
@@ -159,12 +161,51 @@ def test_unknown_model_is_reported_before_the_data_is_read(data_dir, monkeypatch
         BenchmarkRunner("ds01", StopCondition(max_epochs=1), model_name="nope", device="cpu")
 
 
+def test_custom_batch_sizes_are_registered_and_default_follows_light(data_dir, custom_package):
+    (custom_package / "ds01.py").write_text("MODELS = {}\nBATCH_SIZES = {'micro': 'full', 'light': 16}\n")
+    registry.discover(data_dir)
+    assert registry.BATCH_SIZES["ds01"] == {"micro": "full", "light": 16, "default": 16}
+    assert registry.BATCH_SIZES["ds02"] == {}
+
+
+def test_presets_false_keeps_only_the_dataset_networks(data_dir, custom_package):
+    (custom_package / "ds01.py").write_text(
+        "import torch.nn as nn\nPRESETS = False\n"
+        "MODELS = {'heavy': lambda n_features, n_classes: nn.Linear(n_features, n_classes)}\n"
+    )
+    registry.discover(data_dir)
+    assert set(registry.MODELS["ds01"]) == {"heavy"}  # no presets, and no "light" to be the default
+    assert set(registry.MODELS["ds02"]) == set(PRESETS)
+
+
+@pytest.mark.parametrize(
+    ("sizes", "error"), [("{'nope': 8}", ValueError), ("{'light': 0}", TypeError), ("{'light': 'all'}", TypeError)]
+)
+def test_invalid_batch_sizes_are_rejected(data_dir, custom_package, sizes, error):
+    (custom_package / "ds01.py").write_text(f"MODELS = {{}}\nBATCH_SIZES = {sizes}\n")
+    with pytest.raises(error, match="BATCH_SIZES"):
+        registry.discover(data_dir)
+
+
+def test_every_shipped_task_has_a_batch_size():
+    from benchmark_core.networks import custom
+
+    for path in sorted(Path(custom.__file__).parent.glob("*.py")):
+        if path.stem == "__init__":
+            continue
+        module = registry._custom_module(path.stem)
+        presets = set(PRESETS) if getattr(module, "PRESETS", True) else set()
+        models = presets | set(registry.custom_networks(path.stem))
+        assert models - {"default"} <= set(registry.custom_batch_sizes(path.stem)), path.name
+
+
 @pytest.fixture
 def make_runner(tmp_path, monkeypatch):
     """Builds a real runner over a dataset file of ``n`` rows."""
     from benchmark_core.optimization_engine import BenchmarkRunner, StopCondition, runner
 
     def make(n, **kwargs):
+        kwargs.setdefault("batch_size", 32)  # these datasets have no BATCH_SIZES of their own
         rng = np.random.default_rng(0)
         data = tmp_path / "data"
         data.mkdir()
@@ -173,6 +214,7 @@ def make_runner(tmp_path, monkeypatch):
         registry.discover(data)
         monkeypatch.setattr(runner, "DATA_SETS", registry.DATA_SETS)
         monkeypatch.setattr(runner, "MODELS", registry.MODELS)
+        monkeypatch.setattr(runner, "BATCH_SIZES", registry.BATCH_SIZES)
         return BenchmarkRunner(
             "ds01", StopCondition(max_epochs=1), device="cpu", report_dir=str(tmp_path / "reports"), **kwargs
         )
@@ -204,3 +246,18 @@ def test_compared_optimizers_start_from_the_same_weights(make_runner):
     results = runner.compare({"a": (NumpyAdam, {"lr": 0.001}), "b": (NumpyAdam, {"lr": 0.001})})
     assert torch.equal(*starts)
     assert results["a"].loss_history == results["b"].loss_history
+
+
+def test_runner_takes_the_task_batch_size_and_full_means_the_whole_dataset(make_runner, custom_package):
+    (custom_package / "ds01.py").write_text("MODELS = {}\nBATCH_SIZES = {'light': 'full', 'micro': 8}\n")
+    assert make_runner(40, batch_size=None).batch_size == 40
+
+
+def test_explicit_batch_size_overrides_the_task(make_runner, custom_package):
+    (custom_package / "ds01.py").write_text("MODELS = {}\nBATCH_SIZES = {'light': 'full'}\n")
+    assert make_runner(40, batch_size=4).batch_size == 4
+
+
+def test_task_without_a_batch_size_is_refused(make_runner):
+    with pytest.raises(ValueError, match="No batch size for ds01/default"):
+        make_runner(40, batch_size=None)

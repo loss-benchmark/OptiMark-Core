@@ -20,6 +20,9 @@ DATA_SETS: dict[str, dict[str, Callable[[], Dataset]]] = {}
 # Keyed by dataset id, then by the runner's `model_name` argument.
 MODELS: dict[str, dict[str, Callable[[], Module]]] = {}
 
+# Keyed like MODELS. A size is a number of samples or "full" for the whole dataset.
+BATCH_SIZES: dict[str, dict[str, int | str]] = {}
+
 
 class ArrayDataset:
     """One dataset file, read on first use and kept in memory after."""
@@ -46,21 +49,46 @@ class ArrayDataset:
         return X.shape[1], n_classes
 
 
+def _custom_module(dataset_id: str):
+    name = f"{CUSTOM_NETWORKS}.{dataset_id}"
+    return importlib.import_module(name) if importlib.util.find_spec(name) is not None else None
+
+
 def custom_networks(dataset_id: str) -> dict[str, ModelFactory]:
     """The ``MODELS`` of ``networks/custom/<dataset_id>.py``, or nothing."""
-    name = f"{CUSTOM_NETWORKS}.{dataset_id}"
-    if importlib.util.find_spec(name) is None:
+    module = _custom_module(dataset_id)
+    if module is None:
         return {}
-    models = getattr(importlib.import_module(name), "MODELS", None)
+    models = getattr(module, "MODELS", None)
     if not isinstance(models, dict) or not all(callable(f) for f in models.values()):
-        raise TypeError(f"{name} must define MODELS = {{name: factory(n_features, n_classes)}}")
+        raise TypeError(f"{module.__name__} must define MODELS = {{name: factory(n_features, n_classes)}}")
     return models
+
+
+def custom_batch_sizes(dataset_id: str) -> dict[str, int | str]:
+    module = _custom_module(dataset_id)
+    sizes = getattr(module, "BATCH_SIZES", {}) if module is not None else {}
+    if not isinstance(sizes, dict) or not all(
+        size == "full" or (isinstance(size, int) and not isinstance(size, bool) and size > 0) for size in sizes.values()
+    ):
+        raise TypeError(f'{CUSTOM_NETWORKS}.{dataset_id}: BATCH_SIZES values must be positive ints or "full"')
+    return sizes
 
 
 def register(dataset_id: str, path: Path) -> None:
     source = ArrayDataset(path)
-    factories = {**preset_factories(), **custom_networks(dataset_id)}
-    factories["default"] = factories["light"]  # follows a custom "light" as well
+    module = _custom_module(dataset_id)
+    presets = preset_factories() if getattr(module, "PRESETS", True) else {}
+    factories = {**presets, **custom_networks(dataset_id)}
+    if "light" in factories:
+        factories["default"] = factories["light"]  # follows a custom "light" as well
+    sizes = custom_batch_sizes(dataset_id)
+    unknown = set(sizes) - set(factories)
+    if unknown:
+        raise ValueError(f"{CUSTOM_NETWORKS}.{dataset_id}: BATCH_SIZES names unknown models {sorted(unknown)}")
+    if "light" in sizes:
+        sizes = {**sizes, "default": sizes["light"]}
+    BATCH_SIZES[dataset_id] = sizes
     DATA_SETS[dataset_id] = {"data_set": source.dataset}
     # The runner calls these without arguments; the shape comes from the data,
     # which the runner has already loaded by then, so nothing is read twice.

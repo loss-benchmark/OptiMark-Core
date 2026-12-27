@@ -1,7 +1,12 @@
-from benchmark_core.networks.presets import mlp
+from benchmark_core.networks import architecture_zoo as zoo
+from benchmark_core.networks.presets import init_xavier
+
+PRESETS = False
 
 MODELS = {
-    "light": lambda n_features, n_classes: mlp(n_features, n_classes, (16, 5)),
-    "medium": lambda n_features, n_classes: mlp(n_features, n_classes, (30, 12, 5)),
-    "heavy": lambda n_features, n_classes: mlp(n_features, n_classes, (30, 16, 8, 5)),
+    "light": lambda n_features, n_classes: init_xavier(zoo.MLP(n_features, n_classes, (32, 32, 32), act="tanh")),
+}
+
+BATCH_SIZES = {
+    "light": 16,
 }

@@ -75,21 +75,23 @@ uv run -m benchmark_core.optimization_engine.run_benchmark --help
 | `--max-db-reaches` | | stop after N samples processed |
 | `--max-steps` | | stop after N optimizer steps (one mini-batch each) |
 | `--max-gradients` | | stop after N gradient computations |
-| `--batch-size` | `32` | |
+| `--batch-size` | the task's own | overrides the fixed batch size of the task: an int, or `full` for the whole dataset |
 | `--eval-size` | `10000` | rows of the fixed set results are measured on; the whole dataset if it is smaller |
 | `--eval-every` | dataset size / 20 | samples processed between two measurements |
+| `--val-frac` | `0` | fraction of the dataset held out of the mini-batches (fixed split, independent of `--seed`); its first `--eval-size` rows are measured as `val_loss`, `val_accuracy` |
+| `--opt-params` | | JSON object overriding the hyperparameters of every `--optimizer`, e.g. `'{"lr": 0.003}'`; saved in `config.yaml` |
 | `--seed` | `42` | |
 | `--plot` | off | generate comparison and performance plots, saved in the run's folder |
 | `--verbose-ipc` | off | enable verbose IPC pipe and shared memory logging |
 
 At least one stop condition is required. `--max-gradients` never stops a gradient-free optimizer, so it has to be combined with one of the others.
 
-To compare gradient-based and gradient-free optimizers, limit the run with `--max-db-reaches`. One epoch is one pass of mini-batches, so it costs a population method many more samples than a gradient method. `--batch-size` equal to the dataset size makes every evaluation use the whole dataset (deterministic full-batch mode).
+To compare gradient-based and gradient-free optimizers, limit the run with `--max-db-reaches`. One epoch is one pass of mini-batches, so it costs a population method many more samples than a gradient method. `--batch-size full` makes every evaluation use the whole dataset (deterministic full-batch mode).
 
 Every run gets its own folder `reports/<first optimizer>-<dataset>-<YYYYMMDD-HHMMSS-microseconds>/` with `config.yaml` (the full configuration of the run), two CSVs per optimizer and model and, with `--plot`, the comparison plots:
 
 - `<optimizer>-<model>.csv`: one row per optimizer step, with the loss of the optimizer's current solution on that step's mini-batch;
-- `<optimizer>-<model>-eval.csv`: loss and accuracy of the optimizer's current solution on the fixed evaluation set, every `--eval-every` samples. These values are the run's results: the final row, the comparison table and the plots come from them.
+- `<optimizer>-<model>-eval.csv`: loss and accuracy of the optimizer's current solution on the fixed evaluation set, every `--eval-every` samples, and with `--val-frac` on the validation rows too. These values are the run's results: the final row, the comparison table and the plots come from them.
 
 ### Available datasets, models and optimizers
 
@@ -98,18 +100,20 @@ Every run gets its own folder `reports/<first optimizer>-<dataset>-<YYYYMMDD-HHM
 | `credit_score` | 100 000 | 47 | 3 |
 | `student_performance` | 2 392 | 12 | 5 |
 
-**Models:** `--model micro`, `light`, `medium` or `heavy` (default `light`). Both datasets define their own `light`, `medium` and `heavy` (section 7), sized for that dataset, so the same name means a different network on each:
+**Models:** both datasets define their own networks (section 7), so the same name means a different network on each. `--model` defaults to `light`.
 
-| `--model` | `credit_score` hidden layers | Parameters | `student_performance` hidden layers | Parameters |
+| `--dataset` | `--model` | Network | Parameters | Batch size |
 |---|---|---|---|---|
-| `micro` | 8 | 411 | 8 | 149 |
-| `light` | 256-256 | 78 851 | 16-5 | 323 |
-| `medium` | 256-256-64 | 94 723 | 30-12-5 | 857 |
-| `heavy` | 256-256-128-64 | 119 427 | 30-16-8-5 | 1 097 |
+| `credit_score` | `micro` | MLP 16-16 | 1 091 | 16 |
+| `credit_score` | `light` | MLP 48-48 | 4 803 | 16 |
+| `credit_score` | `medium` | MLP 96-96-96 with LayerNorm | 24 099 | 16 |
+| `credit_score` | `heavy` | residual MLP, width 128, 2 blocks | 73 347 | 16 |
+| `credit_score` | `huge` | residual MLP, width 256, 2 blocks | 277 763 | 16 |
+| `student_performance` | `light` | MLP 32-32-32 with tanh | 2 693 | 16 |
 
-`micro` is the same preset on every dataset and is small enough for simple gradient-free methods. Compare results across datasets by parameter count, not by the size word.
+Compare results across datasets by parameter count, not by the size word.
 
-**Optimizers:** `numpy_adam`, `numpy_adamw`, `numpy_lion`, `numpy_rmsprop`, `numpy_sgd`, `numpy_sgd_momentum`, `numpy_cma-es`, `numpy_de`, `numpy_des`. With CuPy installed, the same set is also available on GPU without the `numpy_` prefix. Their hyperparameters are in `optimizers/registry.py`.
+**Optimizers:** `numpy_adam`, `numpy_adamw`, `numpy_lion`, `numpy_rmsprop`, `numpy_sgd`, `numpy_sgd_momentum`, `numpy_cma-es`, `numpy_de`, `numpy_des`, `numpy_shade`, `numpy_cso`, `numpy_openai-es`, `numpy_random_search`. With CuPy installed, the same set without SHADE, CSO and random search is also available on GPU without the `numpy_` prefix. Their hyperparameters are in `optimizers/registry.py`.
 
 ## 4. Files Structure
 
@@ -218,7 +222,17 @@ MODELS = {
 }
 ```
 
-It is picked up by its file name and selected with `--dataset <id> --model wide`. Any `nn.Module` works; `mlp(...)` builds one like the presets. Reusing a preset's name (`light`, `medium`, `heavy`, `micro`) replaces that preset for this dataset only; `credit_score.py` and `student_performance.py` do this for `light`, `medium` and `heavy`.
+It is picked up by its file name and selected with `--dataset <id> --model wide`. Any `nn.Module` works; `mlp(...)` builds one like the presets. Reusing a preset's name (`light`, `medium`, `heavy`, `micro`) replaces that preset for this dataset only.
+
+By default a dataset gets the preset networks plus the ones from its own file. Set `PRESETS = False` in that file to use only its own networks. If none of them is named `light`, always pass `--model`, because `light` is the default.
+
+`BATCH_SIZES` sets the fixed batch size of every model:
+
+```python
+BATCH_SIZES = {"micro": 64, "light": 32, "medium": "full", "heavy": 16, "wide": 128}
+```
+
+A task without a value runs only with an explicit `--batch-size`. The value used is saved in `config.yaml`.
 
 ## 8. Development
 
