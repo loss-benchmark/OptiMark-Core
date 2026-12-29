@@ -81,7 +81,7 @@ uv run -m benchmark_core.optimization_engine.run_benchmark --help
 | `--val-frac` | `0` | fraction of the dataset held out of the mini-batches (fixed split, independent of `--seed`); its first `--eval-size` rows are measured as `val_loss`, `val_accuracy` |
 | `--opt-params` | | JSON object overriding the hyperparameters of every `--optimizer`, e.g. `'{"lr": 0.003}'`; saved in `config.yaml` |
 | `--seed` | `42` | |
-| `--plot` | off | generate comparison and performance plots, saved in the run's folder |
+| `--plot` | off | generate comparison and performance plots, saved in the run's folder; the ECDF plot needs the model's best known loss in `src/benchmark_core/plotting/best_losses.toml` |
 | `--verbose-ipc` | off | enable verbose IPC pipe and shared memory logging |
 
 At least one stop condition is required. `--max-gradients` never stops a gradient-free optimizer, so it has to be combined with one of the others.

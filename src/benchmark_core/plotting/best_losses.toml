@@ -1,0 +1,16 @@
+# Lowest training loss reached by any run, per dataset and model. Used by the ECDF plot.
+# A model missing from this file gets no ECDF. Lower a value when a run beats it.
+
+[credit_score]
+micro = 0.6296
+light = 0.6247
+medium = 0.5767
+
+[digits]
+micro = 0.0002
+
+[sms_spam]
+medium = 0.0008
+
+[student_performance]
+light = 0.0012
