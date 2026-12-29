@@ -1,5 +1,6 @@
-"""Network families for tabular data.
+"""Network families for images, signals, texts and tabular data.
 
+Every network takes the flat feature vector of a sample and reshapes it on its own.
 BatchNorm is not used, because its running statistics are not parameters and no optimizer would update them.
 """
 
@@ -47,3 +48,45 @@ class ResidualMLP(nn.Module):
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return self.net(x)
+
+
+class ConvNet(nn.Module):
+    """Convolutional network for images of shape (C, H, W) or signals of shape (C, L).
+
+    It has one convolution per entry of widths, with max pooling between them.
+    The features are averaged over all positions before the final linear layer.
+    """
+
+    def __init__(self, shape: tuple[int, ...], n_out: int, widths: tuple[int, ...]):
+        super().__init__()
+        self.shape = tuple(shape)
+        is_image = len(shape) == 3
+        conv = nn.Conv2d if is_image else nn.Conv1d
+        pool = nn.MaxPool2d if is_image else nn.MaxPool1d
+        average = nn.AdaptiveAvgPool2d if is_image else nn.AdaptiveAvgPool1d
+        layers: list[nn.Module] = []
+        channels = shape[0]
+        for i, width in enumerate(widths):
+            if i > 0:
+                layers.append(pool(2))
+            layers += [conv(channels, width, kernel_size=3, padding=1), nn.ReLU()]
+            channels = width
+        self.features = nn.Sequential(*layers)
+        self.head = nn.Sequential(average(1), nn.Flatten(), nn.Linear(channels, n_out))
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.head(self.features(x.view(-1, *self.shape)))
+
+
+class MeanEmbedding(nn.Module):
+    """Classifies the mean of the token embeddings, where padding (id 0) is ignored."""
+
+    def __init__(self, vocab: int, n_out: int, dim: int, hidden: int):
+        super().__init__()
+        self.embedding = nn.Embedding(vocab, dim)
+        self.head = nn.Sequential(nn.Linear(dim, hidden), nn.ReLU(), nn.Linear(hidden, n_out))
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        tokens = x.long()
+        keep = (tokens != 0).unsqueeze(-1).float()
+        return self.head((self.embedding(tokens) * keep).sum(1) / keep.sum(1).clamp(min=1))

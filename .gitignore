@@ -219,3 +219,6 @@ src/web/frontend/dist/
 *.tsbuildinfo
 egg-info/
 *.egg-info/
+
+# Downloads of scripts/prepare_datasets.py
+data/private/cache/

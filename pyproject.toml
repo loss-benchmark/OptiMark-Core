@@ -26,6 +26,11 @@ dev = [
   "pytest>=8",
   "ruff",
 ]
+# These packages are needed only by scripts/prepare_datasets.py.
+prepare = [
+  "scikit-learn>=1.3",
+  "mnist1d>=0.0.2",
+]
 
 [tool.ruff]
 line-length = 120

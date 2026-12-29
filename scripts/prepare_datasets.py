@@ -4,6 +4,7 @@ import sys
 import tomllib
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -19,7 +20,7 @@ def load_prepare(path: Path):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     if not hasattr(module, "prepare"):
-        raise SystemExit(f"{path} defines no prepare(df) function")
+        raise SystemExit(f"{path} defines no prepare() function")
     return module.prepare
 
 
@@ -29,7 +30,7 @@ def main() -> int:
         "--private",
         type=Path,
         default=ROOT / "data" / "private",
-        help="folder with csv/, prepare/ and manifest.toml (default: data/private)",
+        help="folder with csv/, prepare/ and manifest.toml; downloads are kept in its cache/ (default: data/private)",
     )
     parser.add_argument("--only", nargs="+", metavar="ID", help="prepare only these dataset ids")
     args = parser.parse_args()
@@ -50,10 +51,13 @@ def main() -> int:
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     for dataset_id, entry in manifest.items():
-        df = pd.read_csv(private / "csv" / entry["csv"], **entry.get("read_csv", {}))
         prepare = load_prepare(private / "prepare" / f"{entry.get('prepare', dataset_id)}.py")
-        X, y = prepare(df)
-        X, y = dataset_files.standardise(X), dataset_files.to_labels(y)
+        if "csv" in entry:
+            X, y = prepare(pd.read_csv(private / "csv" / entry["csv"], **entry.get("read_csv", {})))
+        else:
+            X, y = prepare(private / "cache")
+        X = dataset_files.standardise(X) if entry.get("standardise", True) else np.asarray(X, dtype=np.float32)
+        y = dataset_files.to_labels(y)
 
         out_path = OUT_DIR / f"{dataset_id}.npz"
         dataset_files.save_arrays(out_path, X, y)
