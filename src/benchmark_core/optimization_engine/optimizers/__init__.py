@@ -1,13 +1,14 @@
 from benchmark_core.optimization_engine.optimizers.numpy.numpy_adam import NumpyAdam
 from benchmark_core.optimization_engine.optimizers.numpy.numpy_adamw import NumpyAdamW
 from benchmark_core.optimization_engine.optimizers.numpy.numpy_cmaes import NumpyCMAES
+from benchmark_core.optimization_engine.optimizers.numpy.numpy_cso import NumpyCSO
 from benchmark_core.optimization_engine.optimizers.numpy.numpy_des import NumpyDES
 from benchmark_core.optimization_engine.optimizers.numpy.numpy_differential_evolution import (
     NumpyDifferentialEvolution,
 )
-from benchmark_core.optimization_engine.optimizers.numpy.numpy_cso import NumpyCSO
 from benchmark_core.optimization_engine.optimizers.numpy.numpy_lion import NumpyLion
 from benchmark_core.optimization_engine.optimizers.numpy.numpy_openai_es import NumpyOpenAIES
+from benchmark_core.optimization_engine.optimizers.numpy.numpy_random_search import NumpyRandomSearch
 from benchmark_core.optimization_engine.optimizers.numpy.numpy_rmsprop import NumpyRMSProp
 from benchmark_core.optimization_engine.optimizers.numpy.numpy_sgd import NumpySGD
 from benchmark_core.optimization_engine.optimizers.numpy.numpy_shade import NumpySHADE
@@ -25,6 +26,7 @@ __all__ = [
     "NumpySHADE",
     "NumpyCSO",
     "NumpyOpenAIES",
+    "NumpyRandomSearch",
     "BUILTIN_OPTIMIZERS",
 ]
 

@@ -114,7 +114,7 @@ def main():
         "--opt-params",
         type=opt_params_arg,
         default={},
-        help='JSON object overriding the hyperparameters of every --optimizer, e.g. \'{"lr": 0.003}\'',
+        help="JSON object overriding the hyperparameters of every --optimizer, e.g. '{\"lr\": 0.003}'",
     )
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument(

@@ -4,7 +4,80 @@
 
 This repository contains a local benchmark suite for testing, comparing, and analyzing optimization algorithms on neural network training. You write an optimizer as a single NumPy class with a `step` method, and the benchmark runs it next to built-in baselines (Adam, SGD, CMA-ES, Differential Evolution and others) on the same datasets, models and budgets. Gradient-based and gradient-free optimizers are measured the same way: gradient evaluations, database reaches, loss and accuracy over time. The suite is modular, so adding custom optimization algorithms and new datasets, or swapping neural network architectures, takes a single file each.
 
-## 2. Installation
+## QUICKSTART
+
+You need [git](https://git-scm.com/downloads) and [uv](https://docs.astral.sh/uv/getting-started/installation/). Run every command from the repository folder.
+
+**1. Download**
+
+```sh
+git clone https://github.com/loss-benchmark/OptiMark-Core
+cd OptiMark-Core
+uv sync
+```
+
+**2. Run**
+
+```sh
+uv run -m benchmark_core.optimization_engine.run_benchmark --dataset student_performance --optimizer numpy_adam --max-db-reaches 20000
+```
+
+Problems (`--dataset`) and their networks (`--model`, `light` is the default if not specified):
+
+- `student_performance`: `light`
+- `credit_score`: `micro`, `light`, `medium`, `heavy`, `huge`
+- `mnist1d`: `light`
+- `digits`: `micro`
+- `sms_spam`: `medium`
+
+For example, `digits` needs `--dataset digits --model micro`.
+
+Optimizers (`--optimizer`): `numpy_adam`, `numpy_adamw`, `numpy_lion`, `numpy_rmsprop`, `numpy_sgd`, `numpy_sgd_momentum`, `numpy_cma-es`, `numpy_de`, `numpy_des`, `numpy_shade`, `numpy_cso`, `numpy_openai-es`, `numpy_random_search`
+
+All options:
+
+```sh
+uv run -m benchmark_core.optimization_engine.run_benchmark --help
+```
+
+**3. Add your optimizer**
+
+Create the file `my_optimizer.py` directly in the `OptiMark-Core` folder, next to `README.md`:
+
+```text
+OptiMark-Core/
+├── my_optimizer.py   <- your file
+├── README.md
+├── pyproject.toml
+└── src/
+```
+
+Paste this and put your own update rule in `step`:
+
+```python
+from benchmark_core.optimization_engine.optimizer_protocols import NumpyBenchmarkOptimizer
+
+
+class MyOptimizer(NumpyBenchmarkOptimizer):
+    def step(self, evaluator) -> bool:
+        loss, grad = evaluator.evaluate_with_grad(self.params)
+        # no gradients? use: loss = evaluator.evaluate(self.params)
+        self.params = self.params - 0.01 * grad
+        return False  # True stops the run
+```
+
+**4. Compare it with others**
+
+```sh
+uv run -m benchmark_core.optimization_engine.run_benchmark --dataset student_performance --optimizer my_optimizer.py numpy_adam numpy_cma-es --max-db-reaches 20000 --plot
+```
+
+`--optimizer` takes built-in names and paths to files, so `my_optimizer.py` needs no registration. The comparison table is printed at the end. The logs (CSV), plots and settings of every run are saved in its own folder in `reports/`.
+
+Everything else in greater detail is in the sections below:
+
+<details>
+<summary><b>2. Installation</b></summary>
 
 To get started with this project, follow these steps:
 
@@ -33,7 +106,10 @@ To get started with this project, follow these steps:
    pip install -e ".[gpu]"     # + CuPy optimizers
    ```
 
-## 3. Getting started
+</details>
+
+<details>
+<summary><b>3. Getting started</b></summary>
 
 You can run benchmarks using the `benchmark_core.optimization_engine.run_benchmark` module.
 
@@ -125,7 +201,10 @@ Compare results across datasets by parameter count, not by the size word.
 
 **Optimizers:** `numpy_adam`, `numpy_adamw`, `numpy_lion`, `numpy_rmsprop`, `numpy_sgd`, `numpy_sgd_momentum`, `numpy_cma-es`, `numpy_de`, `numpy_des`, `numpy_shade`, `numpy_cso`, `numpy_openai-es`, `numpy_random_search`. With CuPy installed, the same set without SHADE, CSO and random search is also available on GPU without the `numpy_` prefix. Their hyperparameters are in `optimizers/registry.py`.
 
-## 4. Files Structure
+</details>
+
+<details>
+<summary><b>4. Files Structure</b></summary>
 
 ```text
 ├── data/private/           <- Raw datasets: CSV files, preparation scripts and manifest.toml (section 6).
@@ -143,7 +222,10 @@ Compare results across datasets by parameter count, not by the size word.
             └── validation/      <- verify_optimizer: checks a new optimizer file.
 ```
 
-## 5. Adding a New Optimizer
+</details>
+
+<details>
+<summary><b>5. Adding a New Optimizer</b></summary>
 
 1. Create a new python script inside `src/benchmark_core/optimization_engine/optimizers/numpy/` (or `cupy/`, e.g., `my_optimizer.py`).
 2. Create your optimizer class inheriting from `benchmark_core.optimization_engine.optimizer_protocols.NumpyBenchmarkOptimizer` (or `CupyBenchmarkOptimizer`). The model's parameters arrive as a flat NumPy (CuPy) vector in `self.params`.
@@ -183,7 +265,10 @@ Compare results across datasets by parameter count, not by the size word.
 - Results are measured on `self.params`, the solution the optimizer reports after each `step`: set it to your current answer at the end of every `step` (a population method: its mean or its best candidate). Points evaluated but never written to `self.params` do not count. The runner warns when `self.params` still holds the initial weights at the end of a run, and `verify_optimizer` checks this as well. Results are computed on a fixed evaluation set (`--eval-size`), every `--eval-every` samples and once at the end. This measurement is not counted in the budget, and its time is left out of the reported wall time.
 - The optimizer runs in a separate process, so its file has to import cleanly on its own.
 
-## 6. Adding a New Dataset
+</details>
+
+<details>
+<summary><b>6. Adding a New Dataset</b></summary>
 
 Every `<id>.npz` in `src/benchmark_core/datasets/data/` is a dataset: it becomes a `--dataset` choice and gets the networks of section 7, with nothing to register. The .npz files hold the preprocessed numpy arrays and are built from the raw data in `data/private/`:
 
@@ -221,7 +306,10 @@ MODELS["my_dataset"] = {"light": MyNetwork}  # callables taking no arguments
 
 `--model` defaults to `light`, so register a model under that name or pass `--model` explicitly.
 
-## 7. Configuring Model Architectures for a Dataset
+</details>
+
+<details>
+<summary><b>7. Configuring Model Architectures for a Dataset</b></summary>
 
 Every dataset gets the presets in `src/benchmark_core/networks/presets.py`: `micro`, `light`, `medium` and `heavy` MLPs (`default` is `light`). Their linear layers start from Xavier-uniform weights and zero biases. Their input and output sizes come from the data, so a new dataset needs no model code.
 
@@ -247,15 +335,23 @@ BATCH_SIZES = {"micro": 64, "light": 32, "medium": "full", "heavy": 16, "wide": 
 
 A task without a value runs only with an explicit `--batch-size`. The value used is saved in `config.yaml`.
 
-## 8. Development
+</details>
+
+<details>
+<summary><b>8. Development</b></summary>
 
 ```sh
 uv run pytest tests
 uv run ruff check .
 ```
 
-## 9. Poster
+</details>
+
+<details>
+<summary><b>9. Poster</b></summary>
 
 OptiMark was presented at ML in PL 2026.
 
 <img src="docs/poster.png" alt="ML in PL 2026 poster" width="50%">
+
+</details>
